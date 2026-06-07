@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>NetAnalyze AI Solver</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+</head>
+<body class="bg-gradient-to-br from-blue-50 via-cyan-50 to-indigo-100 text-gray-800 font-sans min-h-screen flex items-center justify-center p-6">
+
+  <div class="bg-white border border-gray-200 rounded-3xl shadow-2xl p-8 w-full max-w-4xl">
+    <h1 class="text-4xl font-extrabold text-center text-blue-800 mb-4">Net<span class="text-cyan-600">Analyze</span> AI</h1>
+    <p class="text-center text-gray-600 mb-6">Upload your network analysis problem and let Gemini AI solve it!</p>
+
+    <!-- Upload + Text Input -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+      <div class="relative bg-gray-50 border-2 border-dashed border-gray-300 rounded-2xl flex items-center justify-center p-4 h-64">
+        <label for="imageInput" class="flex flex-col items-center cursor-pointer w-full h-full justify-center">
+          <input type="file" id="imageInput" accept="image/*" class="hidden">
+          <img id="previewImage" class="max-h-full hidden" />
+          <div id="placeholder" class="text-center text-gray-400">
+            <svg class="w-10 h-10 mx-auto mb-2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
+            </svg>
+            Click to upload image
+          </div>
+        </label>
+      </div>
+
+      <textarea id="problemText" rows="6" placeholder="Optional: Describe the circuit problem..." class="w-full p-3 border border-gray-300 rounded-xl text-base placeholder-gray-500"></textarea>
+    </div>
+
+    <!-- Buttons -->
+    <div class="flex flex-wrap gap-4 justify-center mb-6">
+      <button onclick="solveProblem()" class="bg-blue-700 text-white px-6 py-2 rounded-full hover:bg-blue-800 hover:scale-105 transition">Analyze</button>
+      <button onclick="clearAll()" class="bg-gray-200 text-gray-800 px-6 py-2 rounded-full hover:bg-gray-300 hover:scale-105 transition">Clear</button>
+      <button onclick="toggleVoice()" id="voiceBtn" class="bg-green-600 text-white px-6 py-2 rounded-full hover:bg-green-700 hover:scale-105 transition">🎙️ Start Voice</button>
+    </div>
+
+    <!-- Voice Status -->
+    <p id="voiceStatus" class="text-center text-sm text-gray-600 mb-4"></p>
+
+    <!-- Output -->
+    <div class="bg-gray-100 p-4 rounded-xl overflow-y-auto max-h-96" id="output">AI Solution will appear here...</div>
+  </div>
+
+  <script>
+    const API_KEY = "your key";
+
+    const imageInput = document.getElementById('imageInput');
+    const previewImage = document.getElementById('previewImage');
+    const placeholder = document.getElementById('placeholder');
+    const output = document.getElementById('output');
+    const textInput = document.getElementById('problemText');
+
+    let recognition;
+    let isListening = false;
+
+    imageInput.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (file) {
+        const reader = new FileReader();
+        reader.onload = () => {
+          previewImage.src = reader.result;
+          previewImage.classList.remove('hidden');
+          placeholder.classList.add('hidden');
+        };
+        reader.readAsDataURL(file);
+      }
+    });
+
+    async function solveProblem() {
+      output.textContent = "⏳ Analyzing...";
+      const file = imageInput.files[0];
+      const text = textInput.value;
+
+      if (!file) {
+        output.textContent = "❗ Please upload a circuit image.";
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onload = async () => {
+        const base64 = reader.result.split(',')[1];
+        const body = {
+          contents: [
+            ...(text ? [{ role: "user", parts: [{ text }] }] : []),
+            {
+              role: "user",
+              parts: [{
+                inlineData: { mimeType: file.type, data: base64 }
+              }]
+            }
+          ],
+          generationConfig: {
+            temperature: 0.7,
+            maxOutputTokens: 8192
+          }
+        };
+
+        try {
+          const res = await fetch(`https://generativelanguage.googleapis.com/v1/models/gemini-2.5-flash:generateContent?key=${API_KEY}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body)
+          });
+          const result = await res.json();
+          output.textContent = result?.candidates?.[0]?.content?.parts?.[0]?.text || "❌ No solution found.";
+        } catch (err) {
+          console.error(err);
+          output.textContent = "❌ Error connecting to Gemini.";
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function clearAll() {
+      imageInput.value = '';
+      textInput.value = '';
+      previewImage.src = '';
+      previewImage.classList.add('hidden');
+      placeholder.classList.remove('hidden');
+      output.textContent = "AI Solution will appear here...";
+    }
+
+    function toggleVoice() {
+      const status = document.getElementById('voiceStatus');
+      const button = document.getElementById('voiceBtn');
+
+      if (!('webkitSpeechRecognition' in window)) {
+        status.textContent = "Voice recognition not supported in this browser.";
+        return;
+      }
+
+      if (!recognition) {
+        recognition = new webkitSpeechRecognition();
+        recognition.lang = "en-US";
+        recognition.continuous = false;
+        recognition.interimResults = false;
+
+        recognition.onresult = (event) => {
+          const transcript = event.results[0][0].transcript.toLowerCase();
+          status.textContent = `🎧 Heard: "${transcript}"`;
+
+          if (transcript.includes("solve")) {
+            solveProblem();
+          } else if (transcript.includes("clear")) {
+            clearAll();
+          } else {
+            textInput.value += (textInput.value ? ' ' : '') + transcript;
+          }
+        };
+
+        recognition.onerror = (e) => {
+          status.textContent = `⚠️ Error: ${e.error}`;
+        };
+
+        recognition.onend = () => {
+          isListening = false;
+          button.textContent = "🎙️ Start Voice";
+        };
+      }
+
+      if (isListening) {
+        recognition.stop();
+        isListening = false;
+        button.textContent = "🎙️ Start Voice";
+        status.textContent = "";
+      } else {
+        recognition.start();
+        isListening = true;
+        button.textContent = "🛑 Stop Voice";
+        status.textContent = "🎤 Listening...";
+      }
+    }
+  </script>
+</body>
+</html>
